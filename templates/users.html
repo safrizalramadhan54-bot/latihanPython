@@ -6,6 +6,9 @@
     <div class="toolbar">
         <input id="search" placeholder="Cari nama / email / NIM">
         <select id="prodi"><option value="">Semua prodi</option></select>
+        <select id="angkatan">
+            <option value="">Semua angkatan</option>
+        </select>
         <select id="role">
             <option value="">Semua role</option>
             <option>mahasiswa</option><option>dosen</option><option>admin</option>
@@ -40,6 +43,17 @@
         <button type="button" class="danger" id="btnDelete">Hapus User</button>
     </form>
     <div id="editMsg" class="alert" hidden></div>
+
+    <!-- (c) Bonus: notifikasi yang diterima user -->
+    <div id="userNotifs" hidden>
+        <h3>Notifikasi diterima</h3>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Waktu</th><th>Judul</th><th>Status</th></tr></thead>
+                <tbody id="notifRows"></tbody>
+            </table>
+        </div>
+    </div>
 </div>
 {% endblock %}
 
@@ -54,11 +68,20 @@ async function loadProdi() {
         data.map(p => `<option>${esc(p.prodi)}</option>`).join('');
 }
 
+async function loadAngkatan() {
+   
+    const { data } = await api('GET', '/api/users');
+    const years = [...new Set(data.map(u => u.angkatan).filter(Boolean))].sort((a, b) => b - a);
+    $('angkatan').innerHTML = '<option value="">Semua angkatan</option>' +
+        years.map(y => `<option value="${y}">${y}</option>`).join('');
+}
+
 async function loadUsers() {
-    // Membangun query parameter: /api/users?search=..&prodi=..&role=..
+    
     const params = new URLSearchParams();
     if ($('search').value) params.set('search', $('search').value);
     if ($('prodi').value) params.set('prodi', $('prodi').value);
+    if ($('angkatan').value) params.set('angkatan', $('angkatan').value);
     if ($('role').value) params.set('role', $('role').value);
     const url = '/api/users' + (params.toString() ? '?' + params : '');
 
@@ -77,6 +100,25 @@ async function loadUsers() {
         </tr>`).join('') || '<tr><td colspan="8" class="muted">Tidak ada data</td></tr>';
 }
 
+async function loadUserNotifs(id) {
+    
+    const box = $('userNotifs');
+    try {
+        const { data } = await api('GET', `/api/users/${id}/notifications`);
+        $('notifRows').innerHTML = data.map(n => `
+            <tr>
+                <td class="muted">${formatDate(n.created_at)}</td>
+                <td><b>${esc(n.title)}</b><br><span class="muted">${esc(n.body)}</span></td>
+                <td>${n.is_read
+                    ? `<span class="badge green">dibaca ${formatDate(n.read_at)}</span>`
+                    : '<span class="badge">belum dibaca</span>'}</td>
+            </tr>`).join('') || '<tr><td colspan="3" class="muted">Belum ada notifikasi</td></tr>';
+        box.hidden = false;
+    } catch (err) {
+        box.hidden = true;
+    }
+}
+
 async function openUser(id) {
     const { data: u } = await api('GET', `/api/users/${id}`);
     currentId = id;
@@ -93,6 +135,7 @@ async function openUser(id) {
     $('editMsg').hidden = true;
     $('editCard').hidden = false;
     $('editCard').scrollIntoView({ behavior: 'smooth' });
+    loadUserNotifs(id);
 }
 
 $('rows').addEventListener('click', (e) => {
@@ -109,7 +152,7 @@ $('editForm').addEventListener('submit', async (e) => {
             role: $('fRole').value, is_active: $('fActive').checked,
         });
         showMessage($('editMsg'), 'Data user tersimpan', 'ok');
-        loadUsers(); loadProdi();
+        loadUsers(); loadProdi(); loadAngkatan(); loadUserNotifs(currentId);
     } catch (err) {
         const detail = err.errors ? ' — ' + Object.values(err.errors).join(', ') : '';
         showMessage($('editMsg'), err.message + detail, 'err');
@@ -119,7 +162,7 @@ $('editForm').addEventListener('submit', async (e) => {
 $('btnCancel').addEventListener('click', () => { $('editCard').hidden = true; });
 
 $('btnDelete').addEventListener('click', async () => {
-    // Konfirmasi dua langkah tanpa dialog browser: klik pertama mengubah tombol
+    
     const btn = $('btnDelete');
     if (btn.dataset.confirm !== '1') {
         btn.dataset.confirm = '1';
@@ -136,8 +179,8 @@ $('btnDelete').addEventListener('click', async () => {
 
 $('btnSearch').addEventListener('click', () => loadUsers().catch(showGlobalError));
 $('search').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadUsers().catch(showGlobalError); });
-['prodi', 'role'].forEach(id => $(id).addEventListener('change', () => loadUsers().catch(showGlobalError)));
+['prodi', 'angkatan', 'role'].forEach(id => $(id).addEventListener('change', () => loadUsers().catch(showGlobalError)));
 
-Promise.all([loadProdi(), loadUsers()]).catch(showGlobalError);
+Promise.all([loadProdi(), loadAngkatan(), loadUsers()]).catch(showGlobalError);
 </script>
 {% endblock %}
