@@ -15,6 +15,7 @@
         <select id="targetType">
             <option value="user">Satu user</option>
             <option value="all">Semua user (setiap device)</option>
+            <option value="prodi">Per prodi</option>
             <option value="topic">Topic FCM</option>
         </select>
 
@@ -22,6 +23,10 @@
             <label>Pilih user</label>
             <select id="userId"><option value="">Memuat...</option></select>
             <small class="muted">User muncul di sini setelah login dari aplikasi Flutter.</small>
+        </div>
+        <div id="prodiBox" hidden>
+            <label>Pilih prodi</label>
+            <select id="prodi"><option value="">Memuat...</option></select>
         </div>
         <div id="topicBox" hidden>
             <label>Nama topic</label>
@@ -76,6 +81,14 @@ async function loadUsers() {
         : '<option value="">Belum ada user</option>';
 }
 
+async function loadProdi() {
+    const { data } = await api('GET', '/api/prodi');
+    $('prodi').innerHTML = data.length
+        ? '<option value="">Pilih prodi...</option>' +
+          data.map(p => `<option>${esc(p.prodi)}</option>`).join('')
+        : '<option value="">Belum ada prodi</option>';
+}
+
 function parseData(text) {
     const data = {};
     text.split('\n').forEach(line => {
@@ -87,6 +100,7 @@ function parseData(text) {
 
 $('targetType').addEventListener('change', (e) => {
     $('userBox').hidden = e.target.value !== 'user';
+    $('prodiBox').hidden = e.target.value !== 'prodi';
     $('topicBox').hidden = e.target.value !== 'topic';
 });
 
@@ -100,7 +114,14 @@ $('sendForm').addEventListener('submit', async (e) => {
         data: parseData($('data').value),
     };
     if (payload.target_type === 'user') payload.user_id = Number($('userId').value);
+    if (payload.target_type === 'prodi') payload.prodi = $('prodi').value;
     if (payload.target_type === 'topic') payload.topic = $('topic').value;
+
+    if (payload.target_type === 'prodi' && !payload.prodi) {
+        showMessage($('result'), 'Pilih prodi dulu', 'err');
+        $('result').hidden = false;
+        return;
+    }
 
     $('sendBtn').disabled = true;
     $('reqJson').textContent = JSON.stringify(payload, null, 2);
@@ -121,6 +142,6 @@ $('sendForm').addEventListener('submit', async (e) => {
     }
 });
 
-Promise.all([loadStats(), loadUsers()]).catch(showGlobalError);
+Promise.all([loadStats(), loadUsers(), loadProdi()]).catch(showGlobalError);
 </script>
 {% endblock %}
