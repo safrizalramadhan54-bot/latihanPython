@@ -9,6 +9,7 @@ Semua endpoint di sini wajib header:  X-API-Key: <ADMIN_API_KEY dari .env>
 | GET    | /api/users/<id>             | detail user + device + statistik            |
 | PUT    | /api/users/<id>             | ubah data user (termasuk role & is_active)  |
 | DELETE | /api/users/<id>             | hapus user                                  |
+| GET    | /api/users/<id>/notifications | daftar notifikasi diterima user + status baca |
 | GET    | /api/prodi                  | daftar prodi yang ada (untuk dropdown)      |
 | GET    | /api/devices                | daftar device + pemiliknya                  |
 | DELETE | /api/devices/<id>           | hapus device                                |
@@ -96,6 +97,27 @@ def get_user(user_id):
         (user_id,),
     )
     return ok(user)
+
+
+# ------------------------------------------------------ [BARU] (c) ENDPOINT
+@bp.get("/users/<int:user_id>/notifications")
+def list_user_notifications(user_id):
+    """Pengayaan (c): daftar notifikasi yang diterima seorang user + status bacanya."""
+    if query_one("SELECT id FROM users WHERE id = %s", (user_id,)) is None:
+        return error("User tidak ditemukan", 404)
+
+    rows = query_all(
+        "SELECT n.id, n.title, n.body, n.target_type, n.target, "
+        "       n.created_at, n.data, r.is_read, r.read_at "
+        "FROM notification_recipients r "
+        "JOIN notifications n ON n.id = r.notification_id "
+        "WHERE r.user_id = %s "
+        "ORDER BY n.created_at DESC, n.id DESC",
+        (user_id,),
+    )
+    for r in rows:
+        r["is_read"] = bool(r["is_read"])
+    return ok([clean_notification(r) for r in rows], total=len(rows))
 
 
 @bp.put("/users/<int:user_id>")
@@ -189,9 +211,10 @@ def get_notification(notification_id):
 def send_notification():
     """Body JSON:
     {
-      "target_type": "user" | "all" | "topic",
+      "target_type": "user" | "all" | "topic" | "prodi",
       "user_id": 1,            ← wajib jika target_type = "user"
       "topic": "kelas",        ← wajib jika target_type = "topic"
+      "prodi": "Sistem Informasi", ← wajib jika target_type = "prodi"
       "title": "Judul",
       "body": "Isi pesan",
       "image": "https://...",  ← opsional
@@ -202,16 +225,17 @@ def send_notification():
     if not isinstance(body, dict):
         return error("Body harus JSON object", 400)
 
-    # 1. VALIDASI
+    
     target_type = body.get("target_type")
     title = str(body.get("title", "")).strip()
     text = str(body.get("body", "")).strip()
     image = str(body.get("image") or "").strip() or None
     data = body.get("data") or {}
+    prodi = str(body.get("prodi", "")).strip()
 
     errors = {}
-    if target_type not in ("user", "all", "topic"):
-        errors["target_type"] = "Harus 'user', 'all', atau 'topic'"
+    if target_type not in ("user", "all", "topic", "prodi"):
+        errors["target_type"] = "Harus 'user', 'all', 'topic', atau 'prodi'"
     if not title:
         errors["title"] = "Judul wajib diisi"
     if not text:
@@ -222,15 +246,25 @@ def send_notification():
         errors["topic"] = "Nama topic wajib diisi"
     if target_type == "user" and not isinstance(body.get("user_id"), int):
         errors["user_id"] = "user_id (angka) wajib diisi"
+    if target_type == "prodi" and not prodi:
+        errors["prodi"] = "Prodi wajib diisi untuk target prodi"
     if errors:
         return error("Data tidak valid", 422, errors)
 
-    # 2. TENTUKAN PENERIMA (untuk kotak masuk di database)
+   
     if target_type == "user":
         user = query_one("SELECT id, email FROM users WHERE id = %s", (body["user_id"],))
         if user is None:
             return error("User tujuan tidak ditemukan", 404)
         recipients, target = [user["id"]], user["email"]
+    elif target_type == "prodi":
+        rows = query_all(
+            "SELECT id FROM users WHERE prodi = %s AND is_active = 1", (prodi,)
+        )
+        if not rows:
+            return error("Tidak ada user aktif di prodi tersebut", 404,
+                         {"prodi": "Prodi tidak punya user aktif"})
+        recipients, target = [r["id"] for r in rows], prodi
     else:
         # "all" dan "topic": semua user aktif dianggap penerima,
         # karena aplikasi otomatis subscribe ke topic "kelas".
@@ -249,8 +283,7 @@ def send_notification():
             (notif_id, uid),
         )
 
-    # 4. KIRIM KE FCM
-    # notification_id ikut dikirim agar aplikasi bisa menandai "sudah dibaca"
+   
     payload_data = {**data, "notification_id": notif_id}
     results, sent, failed = [], 0, 0
     try:
@@ -278,7 +311,7 @@ def send_notification():
                         execute("DELETE FROM devices WHERE id = %s", (dev["id"],))
                         result["note"] = "Token tidak berlaku → device dihapus otomatis"
                 results.append(result)
-    except Exception as e:  # service account hilang, internet mati, dst.
+    except Exception as e:  
         results.append({"error": str(e)})
         failed += 1
 
