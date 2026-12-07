@@ -22,6 +22,7 @@ const rows = document.getElementById('rows');
 
 function targetLabel(n) {
     if (n.target_type === 'user') return `👤 ${esc(n.target)}`;
+    if (n.target_type === 'prodi') return `🎓 prodi: ${esc(n.target)}`;
     if (n.target_type === 'topic') return `📢 topic: ${esc(n.target)}`;
     return '👥 semua user';
 }
@@ -42,7 +43,6 @@ async function loadHistory() {
 rows.addEventListener('click', async (e) => {
     const tr = e.target.closest('tr[data-id]');
     if (!tr) return;
-    // Klik kedua menutup detail
     if (tr.nextElementSibling?.classList.contains('detail')) { tr.nextElementSibling.remove(); return; }
     try {
         const { data: n } = await api('GET', `/api/notifications/${tr.dataset.id}`);
